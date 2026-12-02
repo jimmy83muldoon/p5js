@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gloria Matchbooks</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,700;1,9..144,400;1,9..144,600&family=Pinyon+Script&family=Playfair+Display:ital,wght@0,400;0,700;1,400;1,700&family=Space+Grotesk:wght@400;500;700&family=Yellowtail&display=block" rel="stylesheet">
+  <style>
+    :root { --bg: #e9e5de; --ink: #22201c; --muted: #6d675d; --btn: #fffdf9; --line: #cfc8bc; }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) { --bg: #1d1c1a; --ink: #f1ece4; --muted: #a39b8e; --btn: #2a2825; --line: #45413b; }
+    }
+    :root[data-theme="dark"] { --bg: #1d1c1a; --ink: #f1ece4; --muted: #a39b8e; --btn: #2a2825; --line: #45413b; }
+    html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: "Space Grotesk", system-ui, sans-serif; }
+    #ui { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 14px 16px; }
+    #ui button { font: inherit; font-size: 13px; padding: 7px 12px; border: 1px solid var(--line); background: var(--btn); color: var(--ink); border-radius: 999px; cursor: pointer; }
+    #ui button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+    #ui .sep { flex: 1; }
+    #ui .hint { font-size: 12px; color: var(--muted); }
+    #stage { padding: 0 16px 24px; overflow-x: auto; }
+    #stage canvas { display: block; max-width: 100%; height: auto !important; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <div id="ui"></div>
+  <div id="stage"></div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
+  <script src="sketch.js"></script>
+</body>
+</html>
