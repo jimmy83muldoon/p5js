@@ -158,9 +158,9 @@ def relight(sc, k=1.0, look="lantern"):
             return ob
         # globe light reads more golden and saturated than the small paper
         # shades: the reference's plaster wall sits around #C8915E
-        globe = hexc("#FFB474")
-        soft("Lantern_Bounce_Key", (0.45, -0.32, -0.38), 15.0, globe, 0.30)
-        light(coll, "Wall_Bounce_Fill", "AREA", (-0.55, 0.40, -0.35), (0, 0, 0), 0.6 * k, hexc("#FFB88D"), 1.2)
+        globe = hexc("#FFC28C")
+        soft("Lantern_Bounce_Key", (0.50, -0.36, -0.30), 22.0, globe, 0.30)
+        light(coll, "Wall_Bounce_Fill", "AREA", (-0.55, 0.40, -0.35), (0, 0, 0), 0.3 * k, hexc("#FFB88D"), 1.2)
         # the globe itself, overhead and out of frame: glow on the falling
         # books' edges and through the gaps before the pile closes
         soft("Paper_Lantern", (0.10, 0.20, 1.6), 260.0, globe, 0.30)
@@ -188,6 +188,144 @@ def relight(sc, k=1.0, look="lantern"):
     cam.data.dof.aperture_fstop = 2.8
     sc.cycles.blur_glossy = 0.5
     return coll
+
+
+def matte_paper(fold_mm=(10.37, 58.46, 62.46), total_mm=108.53):
+    """v04: rebuild the outer cover as matte, uncoated paperboard.
+
+    Why v03 read as plastic: a mirror-like clear coat (coat 0.55, roughness
+    0.12) drew long unbroken highlight streaks; the fibre bump was 0.05 mm deep,
+    invisible at this distance; one flat colour per book; perfectly flat
+    panels; no light through the thin board.
+
+    Paperboard instead:
+      * diffuse-led, roughness ~0.72 that varies across the sheet, low specular
+      * a soft sheen at grazing angles (paper fuzz), no coat
+      * visible tooth (~0.2 mm) plus slow cockling (~3 mm) that breaks highlights
+      * faint mottling, different on every book (per-instance random)
+      * a little subsurface so thin edges glow warm
+      * scored creases along the three folds: pale crushed fibre, rougher, a groove
+      * a shading bow on the front and back panels, as covers pillow over the combs
+    """
+    m = bpy.data.materials.get("Cover_Print_UVGloss")
+    if m is None:
+        return
+    m.name = "Cover_Matte_Paperboard"
+    nt = m.node_tree
+    N, L = nt.nodes, nt.links
+    p = next(n for n in N if n.type == "BSDF_PRINCIPLED")
+    for n in list(N):
+        if n not in (p,) and n.type != "OUTPUT_MATERIAL":
+            N.remove(n)
+
+    def nd(t, x, y, **inputs):
+        n = N.new(t)
+        n.location = (x, y)
+        for k, v in inputs.items():
+            n.inputs[k].default_value = v
+        return n
+
+    def math(op, a, b=None, x=0, y=0, clamp=False):
+        n = N.new("ShaderNodeMath")
+        n.operation = op
+        n.use_clamp = clamp
+        n.location = (x, y)
+        for i, v in enumerate((a, b)):
+            if v is None:
+                continue
+            if isinstance(v, (int, float)):
+                n.inputs[i].default_value = v
+            else:
+                L.new(v, n.inputs[i])
+        return n.outputs[0]
+
+    # BSDF: matte paper
+    p.inputs["Roughness"].default_value = 0.72
+    p.inputs["Specular IOR Level"].default_value = 0.32
+    p.inputs["Coat Weight"].default_value = 0.0
+    p.inputs["Sheen Weight"].default_value = 0.28
+    p.inputs["Sheen Roughness"].default_value = 0.55
+    p.inputs["Subsurface Weight"].default_value = 0.10
+    p.inputs["Subsurface Radius"].default_value = (1.0, 0.75, 0.5)
+    p.inputs["Subsurface Scale"].default_value = 0.0008
+    p.subsurface_method = "RANDOM_WALK"
+
+    tc = nd("ShaderNodeTexCoord", -1600, 0)
+    oi = nd("ShaderNodeObjectInfo", -1600, -250)
+    uvn = nd("ShaderNodeUVMap", -1600, 250)
+    uvn.uv_map = "UVMap"
+    sep = nd("ShaderNodeSeparateXYZ", -1400, 250)
+    L.new(uvn.outputs["UV"], sep.inputs[0])
+    u, v = sep.outputs["X"], sep.outputs["Y"]
+    seed = math("MULTIPLY", oi.outputs["Random"], 100.0, -1400, -250)
+
+    def noise(scale, detail, x, y, rough=0.55):
+        n = nd("ShaderNodeTexNoise", x, y, Scale=scale, Detail=detail, Roughness=rough)
+        n.noise_dimensions = "4D"
+        L.new(tc.outputs["Object"], n.inputs["Vector"])
+        L.new(seed, n.inputs["W"])
+        return n.outputs["Fac"]
+
+    # colour: faint per-book mottling (+-3 %), cream base kept
+    mott = noise(160.0, 3.0, -1100, 500)
+    base = nd("ShaderNodeMix", -800, 500)
+    base.data_type = "RGBA"
+    base.blend_type = "MIX"
+    base.inputs[6].default_value = hexc("#E9E3D8")
+    base.inputs[7].default_value = hexc("#F6F2EA")
+    L.new(mott, base.inputs[0])
+
+    # creases: distance (in mm) to the nearest fold line along the strip
+    dmin = None
+    for f in fold_mm:
+        d = math("ABSOLUTE", math("SUBTRACT", math("MULTIPLY", v, total_mm, -1200, 100), f, -1050, 100), None, -900, 100)
+        dmin = d if dmin is None else math("MINIMUM", dmin, d, -750, 100)
+    crease = math("SUBTRACT", 1.0, math("DIVIDE", dmin, 0.45, -600, 100), -450, 100, clamp=True)  # 1 on the score line
+    pale = nd("ShaderNodeMix", -300, 500)
+    pale.data_type = "RGBA"
+    pale.blend_type = "SCREEN"
+    pale.inputs[7].default_value = hexc("#FFFDF8")
+    L.new(math("MULTIPLY", crease, 0.35, -450, 350), pale.inputs[0])
+    L.new(base.outputs[2], pale.inputs[6])
+    L.new(pale.outputs[2], p.inputs["Base Color"])
+
+    # roughness: 0.66 to 0.80 across the sheet, rougher in the crease
+    rvar = noise(40.0, 2.0, -1100, -50)
+    r = math("ADD", math("MULTIPLY", rvar, 0.14, -800, -50), 0.66, -650, -50)
+    L.new(math("ADD", r, math("MULTIPLY", crease, 0.15, -650, -150), -450, -80), p.inputs["Roughness"])
+
+    # height: tooth + cockle + bow - crease groove
+    tooth = noise(5200.0, 8.0, -1100, -400, 0.6)
+    cockle = noise(330.0, 2.0, -1100, -600)
+    # bow: sin(pi u) * sin(pi s) over each panel, s = position within the panel
+    def panel_bow(a_mm, b_mm, y):
+        s = math("DIVIDE", math("SUBTRACT", math("MULTIPLY", v, total_mm, -1200, y), a_mm, -1050, y), b_mm - a_mm, -900, y, clamp=True)
+        return math("MULTIPLY", math("SINE", math("MULTIPLY", s, math_pi, -750, y), None, -600, y),
+                    math("SINE", math("MULTIPLY", u, math_pi, -750, y - 60), None, -600, y - 60), -450, y)
+    bow = math("ADD", panel_bow(fold_mm[0], fold_mm[1], -800), panel_bow(fold_mm[2], total_mm, -950), -300, -850)
+
+    h = math("ADD", math("MULTIPLY", tooth, 1.0, -800, -400), math("MULTIPLY", cockle, 2.0, -800, -600), -650, -500)
+    h = math("ADD", h, math("MULTIPLY", bow, 6.0, -150, -850), -150, -500)
+    h = math("SUBTRACT", h, math("MULTIPLY", crease, 2.5, -300, -300), 0, -450)
+    bump = nd("ShaderNodeBump", 200, -400, Strength=1.0, Distance=0.00008)
+    L.new(h, bump.inputs["Height"])
+    L.new(bump.outputs["Normal"], p.inputs["Normal"])
+
+    # inside face and stems: same per-book tooth, a little translucency
+    for name in ("Cover_Inside_Unprinted", "Stem_Card"):
+        mi = bpy.data.materials.get(name)
+        if not mi:
+            continue
+        pi_ = next(n for n in mi.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        pi_.inputs["Subsurface Weight"].default_value = 0.08
+        pi_.inputs["Subsurface Radius"].default_value = (1.0, 0.75, 0.5)
+        pi_.inputs["Subsurface Scale"].default_value = 0.0006
+        for n in mi.node_tree.nodes:
+            if n.type == "BUMP":
+                n.inputs["Distance"].default_value = max(n.inputs["Distance"].default_value, 0.00006)
+
+
+math_pi = math.pi
 
 
 def grade(sc, lift=1.0, grain=0.06, lift_hex="#1C1A10"):
@@ -276,7 +414,9 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--look", default="lantern", choices=["lantern", "candle"],
                     help="lantern = v04 soft paper-globe fill; candle = v03 candle-led")
-    ap.add_argument("--k", type=float, default=1.0, help="overall light scale")
+    ap.add_argument("--cover", default="matte", choices=["matte", "gloss"],
+                    help="matte = v04 uncoated paperboard; gloss = original UV gloss cover")
+    ap.add_argument("--k", type=float, default=None, help="overall light scale (default 0.48 lantern, 1.0 candle)")
     ap.add_argument("--stills", default="")
     ap.add_argument("--still-dir", default="")
     ap.add_argument("--res", type=int, default=0)
@@ -289,7 +429,9 @@ def main():
     bpy.ops.wm.open_mainfile(filepath=a.src)
     sc = bpy.context.scene
     if not a.grade_only:
-        relight(sc, a.k, a.look)
+        relight(sc, a.k if a.k is not None else (0.48 if a.look == "lantern" else 1.0), a.look)
+        if a.cover == "matte":
+            matte_paper()
     grade(sc, a.lift, a.grain)
     if a.samples:
         sc.cycles.samples = a.samples

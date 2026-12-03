@@ -106,3 +106,47 @@ python relight_gloria_evening.py -- --src Drop_v02/Drop_v02.blend --out Drop_v03
 # re-grade an already relit file only:
 python relight_gloria_evening.py -- --src Drop_v03/Drop_v03.blend --out Drop_v03/Drop_v03.blend --grade-only --grain 0.04
 ```
+
+## v04: paper-globe light and a matte paper cover
+
+### Light: from candle spots to the paper globe
+- **v03 read as spotlit.** The visible faces were lit by two small candle points and a small sconce, so light fell off hard and made hot spots.
+- **The v04 reference** is a large paper-globe pendant that is the centrepiece of the room. Its light wraps the whole space softly.
+- **How v04 gets it.** The camera is the floor looking up, so the faces we see only get the globe's light after it bounces off the floor and walls. The main light is therefore a 0.3 m radius soft source (`Lantern_Bounce_Key`, #FFC28C), placed low and to one side so a gentle gradient still runs across the frame. A large, dim area light (`Wall_Bounce_Fill`) stands in for the far wall.
+- **The globe itself** (`Paper_Lantern`) hangs 1.6 m overhead and is invisible to the camera. It warms the edges of the falling books.
+- **Candles, sconce and street spill** are now small accents.
+- **Settings.** The room above is #5A3820 at 0.10. The view stays Standard with Medium High Contrast. The light scale is 0.48.
+- **v03 can still be rebuilt** with `--look candle`.
+
+### Cover material: from plastic to matte paperboard
+Why v03 looked plastic:
+1. **A mirror-like clear coat** (coat 0.55 at roughness 0.12) drew long, clean highlight streaks.
+2. **The fibre texture was 0.05 mm deep**, too small to show at this distance.
+3. **One flat colour** on every book.
+4. **Perfectly flat panels.**
+5. **No light passed through the thin board.**
+
+`Cover_Matte_Paperboard` (built by `matte_paper()`):
+
+| Property | v03 (UV gloss) | v04 (matte board) |
+|---|---|---|
+| Clear coat | 0.55, roughness 0.12 | none |
+| Roughness | 0.42, uniform | 0.66 to 0.80, varying across the sheet; rougher in creases |
+| Specular level | 0.5 | 0.32 |
+| Sheen (paper fuzz) | none | 0.28 |
+| Subsurface | none | 0.10, radius 0.8 mm (thin edges glow warm) |
+| Surface relief | 0.05 mm noise | 0.2 mm tooth plus about 3 mm cockle that breaks up highlights |
+| Colour | flat #F3EFE7 | #E9E3D8 to #F6F2EA mottling, different per book |
+| Folds | smooth geometry only | scored crease on all three folds: paler crushed fibre, rougher, a slight groove |
+| Panels | flat | a shading bow on front and back, as the covers pillow over the combs |
+
+Notes:
+- The bow and creases are shading only, at about 0.25 mm. Geometry and physics are unchanged from v02.
+- The inside face and the stems also get a little subsurface and stronger tooth.
+- The original gloss cover can still be used with `--cover gloss`.
+
+### Reproduce
+```
+python relight_gloria_evening.py -- --src Drop_v02/Drop_v02.blend --out Drop_v04/Drop_v04.blend \
+    --stills 10,25,40,60,80,100,130,170,210 --still-dir Drop_v04/stills --samples 32
+```
