@@ -10,6 +10,7 @@ This file records how the Gloria evening look was measured and how it was applie
 | Website hero video, captured at 1440 x 900 | [gloriabk.com](https://gloriabk.com/) | `reference/gloriabk_hero_1440.jpg` |
 
 - **Instagram.** The profile only serves a login wall to automated access, so the audit uses the booth photo you sent from the feed.
+- **Copy of the .blend:** Google Drive, Gloria / 3D / `Gloria_Matchbook_Drop_v03.blend`.
 - **Website.** The address is gloriabk.com, not gloriabklyn.com. I found it through The Infatuation's listing.
 
 ## What the light is doing
@@ -75,12 +76,33 @@ Luma percentiles of the v03 test renders (405 px wide, 24 samples):
 - Frame 25 is mostly open dark room, so its median is near black.
 - The lantern is the only clipped value, like the sconces in the photos.
 
-## Not done yet (options)
-- **Film grain and halation.** The hero has visible grain and bloom around the lamps. This is better added in the edit or in Framer than baked into the render.
-- **Lift the blacks.** The hero sits at p5 17 because of window haze. Lifting the blacks about 10 levels in the grade gets that look; the render keeps them deep so the grade has room.
+## Grade: lifted blacks and film grain (in the .blend)
+
+The grade lives in the .blend's compositor, in a node group called `Gloria_Grade`. It shows in Blender's compositor and viewport, and it's baked into every render.
+
+1. **Lifted blacks.** An additive olive-brown veil (#1C1A10), like the window haze in the hero. It raises the darkest tenth of the frame from luma about 1 to 5 up to 13 to 17; the hero sits at 17. Midtones and highlights barely move.
+2. **Film grain.** Per-pixel noise that changes every frame, softened by a 1 px blur. It's applied multiplicatively after the lift, so the lifted blacks carry grain too, as on film.
+
+To adjust by hand, open the Compositor in Blender and change two Value nodes:
+- `Lift amount`: 1.0 is the default and 0 turns it off.
+- `Grain amount`: 0.06 is the default and 0 turns it off.
+
+The compositor device is set to CPU because these renders run headless. In Blender you can switch it to GPU under Render Properties > Performance > Compositor.
+
+Measured on the full-res stills:
+
+| Frame | p5 | p25 | p50 | p75 | p95 | p99 |
+|---|---|---|---|---|---|---|
+| 25 | 13 | 15 | 17 | 64 | 124 | 254 (lantern) |
+| 210 | 17 | 34 | 47 | 64 | 105 | 138 |
+| Website hero | 17 | 28 | 41 | 59 | 115 | 152 |
+
+**Still open:** a soft bloom or halation around the lantern, like the hero's lamps. It's a Glare node in the same group if wanted.
 
 ## Reproduce
 ```
 python relight_gloria_evening.py -- --src Drop_v02/Drop_v02.blend --out Drop_v03/Drop_v03.blend \
-    --stills 10,25,40,60,80,100,130,170,210 --still-dir Drop_v03/stills --samples 32
+    --stills 10,25,40,60,80,100,130,170,210 --still-dir Drop_v03/stills --samples 32 [--lift 1.0 --grain 0.06]
+# re-grade an already relit file only:
+python relight_gloria_evening.py -- --src Drop_v03/Drop_v03.blend --out Drop_v03/Drop_v03.blend --grade-only --grain 0.04
 ```

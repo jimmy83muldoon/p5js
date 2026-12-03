@@ -159,6 +159,85 @@ def relight(sc, k=1.0):
     return coll
 
 
+def grade(sc, lift=1.0, grain=0.06, lift_hex="#1C1A10"):
+    """Compositor grade, saved in the .blend so it shows in Blender's viewport
+    compositor and in every render:
+      1. Lifted blacks: an additive olive-brown veil, like the window haze in the
+         gloriabk.com hero (its darkest tenth sits around #16170F, not black).
+      2. Film grain: per-pixel, per-frame noise, softened by a 1 px blur and
+         applied multiplicatively so it rides on the lifted blacks too.
+    Both are exposed as named Value nodes ("Lift amount", "Grain amount") to
+    tweak by hand in the Compositor.
+    """
+    ng = bpy.data.node_groups.get("Gloria_Grade") or bpy.data.node_groups.new("Gloria_Grade", "CompositorNodeTree")
+    ng.nodes.clear()
+    if not any(i.in_out == "OUTPUT" for i in ng.interface.items_tree):
+        ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+    N, L = ng.nodes, ng.links
+
+    def node(t, x, y, label=None):
+        n = N.new(t)
+        n.location = (x, y)
+        if label:
+            n.label = n.name = label
+        return n
+
+    rl = node("CompositorNodeRLayers", -900, 0)
+    out = node("NodeGroupOutput", 900, 0)
+
+    # 1. lift: image + veil * amount
+    lift_amt = node("ShaderNodeValue", -900, -300, "Lift amount")
+    lift_amt.outputs[0].default_value = lift
+    veil = node("CompositorNodeRGB", -900, -450, "Lift colour")
+    veil.outputs[0].default_value = hexc(lift_hex)
+    vscaled = node("ShaderNodeMix", -650, -350)
+    vscaled.data_type = "RGBA"
+    vscaled.blend_type = "MULTIPLY"
+    vscaled.inputs["Factor"].default_value = 1.0
+    L.new(veil.outputs[0], vscaled.inputs[6])
+    L.new(lift_amt.outputs[0], vscaled.inputs[7])
+    add = node("ShaderNodeMix", -400, 0, "Lift blacks")
+    add.data_type = "RGBA"
+    add.blend_type = "ADD"
+    add.inputs["Factor"].default_value = 1.0
+    L.new(rl.outputs["Image"], add.inputs[6])
+    L.new(vscaled.outputs[2], add.inputs[7])
+
+    # 2. grain: white noise over (pixel x, pixel y), seeded by frame
+    ic = node("CompositorNodeImageCoordinates", -900, 400)
+    L.new(rl.outputs["Image"], ic.inputs[0])
+    tm = node("CompositorNodeSceneTime", -900, 250)
+    wn = node("ShaderNodeTexWhiteNoise", -650, 350)
+    wn.noise_dimensions = "4D"
+    L.new(ic.outputs["Pixel"], wn.inputs["Vector"])
+    L.new(tm.outputs["Frame"], wn.inputs["W"])
+    soft = node("CompositorNodeBlur", -450, 350, "Grain softness")
+    soft.inputs["Size"].default_value = (1, 1) if soft.inputs["Size"].type == "VECTOR" else 1
+    L.new(wn.outputs["Value"], soft.inputs["Image"])
+    gamt = node("ShaderNodeValue", -450, 150, "Grain amount")
+    gamt.outputs[0].default_value = grain
+    # factor = 1 + (noise - 0.5) * amount * 3.5   (3.5 restores amplitude lost to the blur)
+    m1 = node("ShaderNodeMath", -250, 350); m1.operation = "SUBTRACT"; m1.inputs[1].default_value = 0.5
+    L.new(soft.outputs[0], m1.inputs[0])
+    m2 = node("ShaderNodeMath", -50, 350); m2.operation = "MULTIPLY"
+    L.new(m1.outputs[0], m2.inputs[0]); L.new(gamt.outputs[0], m2.inputs[1])
+    m3 = node("ShaderNodeMath", 150, 350); m3.operation = "MULTIPLY_ADD"
+    m3.inputs[1].default_value = 3.5; m3.inputs[2].default_value = 1.0
+    L.new(m2.outputs[0], m3.inputs[0])
+    mul = node("ShaderNodeMix", 400, 0, "Apply grain")
+    mul.data_type = "RGBA"
+    mul.blend_type = "MULTIPLY"
+    mul.inputs["Factor"].default_value = 1.0
+    L.new(add.outputs[2], mul.inputs[6])
+    L.new(m3.outputs[0], mul.inputs[7])
+    L.new(mul.outputs[2], out.inputs[0])
+
+    sc.compositing_node_group = ng
+    sc.render.use_compositing = True
+    sc.render.compositor_device = "CPU"   # headless: no GPU context here; Blender UI users can switch to GPU
+    return ng
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     ap = argparse.ArgumentParser()
@@ -169,11 +248,16 @@ def main():
     ap.add_argument("--still-dir", default="")
     ap.add_argument("--res", type=int, default=0)
     ap.add_argument("--samples", type=int, default=0)
+    ap.add_argument("--lift", type=float, default=1.0, help="lifted-blacks veil strength (0 = off)")
+    ap.add_argument("--grain", type=float, default=0.06, help="film grain strength (0 = off)")
+    ap.add_argument("--grade-only", action="store_true", help="src is already relit: only (re)build the grade")
     a = ap.parse_args(argv)
 
     bpy.ops.wm.open_mainfile(filepath=a.src)
     sc = bpy.context.scene
-    relight(sc, a.k)
+    if not a.grade_only:
+        relight(sc, a.k)
+    grade(sc, a.lift, a.grain)
     if a.samples:
         sc.cycles.samples = a.samples
     if a.res:
