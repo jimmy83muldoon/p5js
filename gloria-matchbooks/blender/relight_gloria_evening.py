@@ -96,7 +96,7 @@ def flicker(ob, base, fps, frames, seed, depth=0.18):
         ld.keyframe_insert("energy", frame=f)
 
 
-def relight(sc, k=1.0):
+def relight(sc, k=1.0, look="lantern"):
     old = [o for o in sc.objects if o.type == "LIGHT"]
     for o in old:
         bpy.data.objects.remove(o, do_unlink=True)
@@ -111,45 +111,76 @@ def relight(sc, k=1.0):
     fps = sc.render.fps
     nfr = sc.frame_end
 
-    # 1. Tealights: two small, low, warm sources just under the glass near the
-    #    frame edges, as if the table's candles sit beside the camera. The only
-    #    strong light on the faces that point at the camera.
-    c1 = light(coll, "Tealight_A", "POINT", (-0.12, -0.19, -0.012), (0, 0, 0), 1.1 * k, candle, 0.012)
-    c2 = light(coll, "Tealight_B", "POINT", (0.17, 0.10, -0.02), (0, 0, 0), 0.45 * k, candle, 0.012)
-    flicker(c1, c1.data.energy, fps, nfr, 3)
-    flicker(c2, c2.data.energy, fps, nfr, 11)
+    if look == "candle":
+        # v03: candle-led, small hard sources (reads as spotlit)
+        # 1. Tealights: two small, low, warm sources just under the glass near the
+        #    frame edges, as if the table's candles sit beside the camera. The only
+        #    strong light on the faces that point at the camera.
+        c1 = light(coll, "Tealight_A", "POINT", (-0.12, -0.19, -0.012), (0, 0, 0), 1.1 * k, candle, 0.012)
+        c2 = light(coll, "Tealight_B", "POINT", (0.17, 0.10, -0.02), (0, 0, 0), 0.45 * k, candle, 0.012)
+        flicker(c1, c1.data.energy, fps, nfr, 3)
+        flicker(c2, c2.data.energy, fps, nfr, 11)
 
-    # 2. Paper lantern overhead: visible, soft, out of focus through the gaps
-    #    before the pile closes, and the warm rim on the books' top edges.
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.22, location=(0.34, 0.52, 2.3), segments=48, ring_count=24)
-    lan = bpy.context.active_object
-    lan.name = "Paper_Lantern"
-    lan.scale = (1.0, 1.0, 0.82)
-    lan.data.materials.append(emissive("PaperLantern_Emit", paper[:3] + (1.0,), 5.0 * k))
-    for c in lan.users_collection:
-        c.objects.unlink(lan)
-    coll.objects.link(lan)
-    lan.visible_shadow = False
-    light(coll, "Lantern_Glow", "POINT", (0.34, 0.52, 2.3), (0, 0, 0), 140 * k, paper, 0.22)
+        # 2. Paper lantern overhead: visible, soft, out of focus through the gaps
+        #    before the pile closes, and the warm rim on the books' top edges.
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.22, location=(0.34, 0.52, 2.3), segments=48, ring_count=24)
+        lan = bpy.context.active_object
+        lan.name = "Paper_Lantern"
+        lan.scale = (1.0, 1.0, 0.82)
+        lan.data.materials.append(emissive("PaperLantern_Emit", paper[:3] + (1.0,), 5.0 * k))
+        for c in lan.users_collection:
+            c.objects.unlink(lan)
+        coll.objects.link(lan)
+        lan.visible_shadow = False
+        light(coll, "Lantern_Glow", "POINT", (0.34, 0.52, 2.3), (0, 0, 0), 140 * k, paper, 0.22)
 
-    # 3. Square paper sconce off to one side, high: warm raking key on the
-    #    falling books' sides, the "wall" light in the booth photo.
-    light(coll, "Sconce_Key", "AREA", (-1.1, 0.2, 1.1), (0, 0, 0.3), 45 * k, paper, 0.16)
+        # 3. Square paper sconce off to one side, high: warm raking key on the
+        #    falling books' sides, the "wall" light in the booth photo.
+        light(coll, "Sconce_Key", "AREA", (-1.1, 0.2, 1.1), (0, 0, 0.3), 45 * k, paper, 0.16)
 
-    # 4. Street spill: faint cool green-teal from the window side (the hero's split tone).
-    light(coll, "Street_Spill", "AREA", (1.4, -0.9, 0.9), (0, 0, 0.2), 14 * k, hexc("#7FA89A"), 1.6)
+        # 4. Street spill: faint cool green-teal from the window side (the hero's split tone).
+        light(coll, "Street_Spill", "AREA", (1.4, -0.9, 0.9), (0, 0, 0.2), 14 * k, hexc("#7FA89A"), 1.6)
 
-    # 5. Bounce from the dark walnut / marble below: very low warm fill so the
-    #    shadow sides read as deep brown rather than dead black.
-    light(coll, "Walnut_Bounce", "AREA", (0.0, 0.0, -0.30), (0, 0, 0), 0.12 * k, hexc("#8F674F"), 0.8)
+        # 5. Bounce from the dark walnut / marble below: very low warm fill so the
+        #    shadow sides read as deep brown rather than dead black.
+        light(coll, "Walnut_Bounce", "AREA", (0.0, 0.0, -0.30), (0, 0, 0), 0.12 * k, hexc("#8F674F"), 0.8)
+        room_hex, room_k, contrast = "#302013", 0.10, "Medium High Contrast"
+    else:
+        # v04: lantern-led. A large paper globe (~60 cm) is the main light and it
+        # wraps the room: soft, broad, low-contrast warm light with gentle
+        # gradients rather than hot spots. The camera is the floor looking up,
+        # so the faces we see only receive the globe's light as it comes back
+        # off the floor and walls: that bounce is the key here. No lamp is
+        # visible to the camera.
+        def soft(name, loc, power, colour, radius):
+            ob = light(coll, name, "POINT", loc, (0, 0, 0), power * k, colour, radius)
+            ob.visible_glossy = True      # soft warm sheen on the UV-coated covers
+            return ob
+        # globe light reads more golden and saturated than the small paper
+        # shades: the reference's plaster wall sits around #C8915E
+        globe = hexc("#FFB474")
+        soft("Lantern_Bounce_Key", (0.45, -0.32, -0.38), 15.0, globe, 0.30)
+        light(coll, "Wall_Bounce_Fill", "AREA", (-0.55, 0.40, -0.35), (0, 0, 0), 0.6 * k, hexc("#FFB88D"), 1.2)
+        # the globe itself, overhead and out of frame: glow on the falling
+        # books' edges and through the gaps before the pile closes
+        soft("Paper_Lantern", (0.10, 0.20, 1.6), 260.0, globe, 0.30)
+        # candles and sconce become small accents
+        c1 = light(coll, "Tealight_A", "POINT", (-0.12, -0.19, -0.012), (0, 0, 0), 0.30 * k, candle, 0.012)
+        c2 = light(coll, "Tealight_B", "POINT", (0.17, 0.10, -0.02), (0, 0, 0), 0.12 * k, candle, 0.012)
+        flicker(c1, c1.data.energy, fps, nfr, 3)
+        flicker(c2, c2.data.energy, fps, nfr, 11)
+        light(coll, "Sconce_Key", "AREA", (-1.1, 0.2, 1.1), (0, 0, 0.3), 18 * k, paper, 0.16)
+        light(coll, "Street_Spill", "AREA", (1.4, -0.9, 0.9), (0, 0, 0.2), 10 * k, hexc("#7FA89A"), 1.6)
+        # the room above, lit by the globe: warm plaster rather than a black void
+        room_hex, room_k, contrast = "#5A3820", 0.10, "Medium High Contrast"
 
     # Room: dark warm ceiling, falls off to near black.
     w = sc.world.node_tree.nodes["Background"]
-    w.inputs["Color"].default_value = hexc("#302013")
-    w.inputs["Strength"].default_value = 0.10
+    w.inputs["Color"].default_value = hexc(room_hex)
+    w.inputs["Strength"].default_value = room_k
 
     sc.view_settings.view_transform = "Standard"
-    sc.view_settings.look = "Medium High Contrast"
+    sc.view_settings.look = contrast
     sc.view_settings.exposure = 0.0
     sc.view_settings.gamma = 1.0
     # shallower depth of field: candlelit, wide open
@@ -243,6 +274,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--look", default="lantern", choices=["lantern", "candle"],
+                    help="lantern = v04 soft paper-globe fill; candle = v03 candle-led")
     ap.add_argument("--k", type=float, default=1.0, help="overall light scale")
     ap.add_argument("--stills", default="")
     ap.add_argument("--still-dir", default="")
@@ -256,7 +289,7 @@ def main():
     bpy.ops.wm.open_mainfile(filepath=a.src)
     sc = bpy.context.scene
     if not a.grade_only:
-        relight(sc, a.k)
+        relight(sc, a.k, a.look)
     grade(sc, a.lift, a.grain)
     if a.samples:
         sc.cycles.samples = a.samples
