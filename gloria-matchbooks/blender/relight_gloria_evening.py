@@ -190,7 +190,79 @@ def relight(sc, k=1.0, look="lantern"):
     return coll
 
 
-def matte_paper(fold_mm=(10.37, 58.46, 62.46), total_mm=108.53):
+def paper_geometry(bottom_r=0.6, sharp_deg=30.0):
+    """Rebuild the cover strip so its edges read as pressed board, not moulding.
+
+    * bottom fold: v03/v04 used a full half-round (~3 mm across). A stapled
+      matchbook is pressed flat there: a squared U with two tight bends.
+    * die-cut edges: the Solidify rim was smooth-shaded into the faces, so cut
+      edges read as soft rounded bands. The board is now baked and shaded
+      sharp at the cut (bends of < 30 degrees per segment stay smooth).
+    Returns (crease positions in mm along the strip, strip length, panel spans)
+    for matte_paper(), measured on the new profile.
+    Render-only: the physics in v02 used the old hull; the squared corners
+    sit within about 0.4 mm of it.
+    """
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import bmesh
+    import build_matchbook_30 as mb
+    ob = bpy.data.objects.get("Cover")
+    if ob is None:
+        return None
+    L_ = mb.cover_layout()
+    zt = mb.H - mb.C / 2
+    hinge = Vector((L_["y_front_top"], zt))
+    pts = [(L_["y_flap"], mb.FLAP), (L_["y_flap"], 0.0), (L_["y_back"], 0.0), (L_["y_back"], zt),
+           tuple(hinge), (L_["y_front_bot"], 1.2)]
+    prof = mb.fillet_polyline(pts, [0, bottom_r, bottom_r, mb.R_TOP, mb.R_TOP, 0], seg=10)
+    lengths = [0.0]
+    for i in range(1, len(prof)):
+        lengths.append(lengths[-1] + (prof[i] - prof[i - 1]).length)
+    total = lengths[-1]
+    # arc length at each bend (profile point nearest each corner)
+    folds = []
+    for c in pts[1:5]:
+        cv = Vector(c)
+        i = min(range(len(prof)), key=lambda j: (prof[j] - cv).length)
+        folds.append(lengths[i])
+    nx = 12
+    me = bpy.data.meshes.new("Cover_v04b")
+    bm = bmesh.new()
+    uvl = bm.loops.layers.uv.new("UVMap")
+    grid = [[bm.verts.new(((-mb.W / 2 + mb.W * j / nx) * mb.MM, p.x * mb.MM, p.y * mb.MM)) for j in range(nx + 1)] for p in prof]
+    for i in range(len(prof) - 1):
+        for j in range(nx):
+            f = bm.faces.new((grid[i][j], grid[i][j + 1], grid[i + 1][j + 1], grid[i + 1][j]))
+            uvs = [(j / nx, lengths[i] / total), ((j + 1) / nx, lengths[i] / total),
+                   ((j + 1) / nx, lengths[i + 1] / total), (j / nx, lengths[i + 1] / total)]
+            for loop, uv in zip(f.loops, uvs):
+                loop[uvl].uv = uv
+            f.smooth = True
+    bm.normal_update()
+    back_face = min(bm.faces, key=lambda f: abs(f.calc_center_median().z - mb.H * mb.MM / 2) + f.calc_center_median().y * 10)
+    if back_face.normal.y > 0:
+        bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
+    bm.to_mesh(me)
+    bm.free()
+    old = ob.data
+    for m in old.materials:
+        me.materials.append(m)
+    ob.data = me
+    # bake the board thickness so the cut edge can be shaded sharp
+    dg = bpy.context.evaluated_depsgraph_get()
+    baked = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+    for m in list(ob.modifiers):
+        ob.modifiers.remove(m)
+    baked.name = "Cover_Board"
+    ob.data = baked
+    baked.set_sharp_from_angle(angle=math.radians(sharp_deg))
+    bpy.data.meshes.remove(me)
+    panels = ((folds[1], folds[2]), (folds[3], total))
+    return tuple(folds), total, panels
+
+
+def matte_paper(fold_mm=(10.37, 58.46, 62.46), total_mm=108.53, panels=((10.37, 58.46), (62.46, 108.53))):
     """v04: rebuild the outer cover as matte, uncoated paperboard.
 
     Why v03 read as plastic: a mirror-like clear coat (coat 0.55, roughness
@@ -239,15 +311,16 @@ def matte_paper(fold_mm=(10.37, 58.46, 62.46), total_mm=108.53):
                 L.new(v, n.inputs[i])
         return n.outputs[0]
 
-    # BSDF: matte paper
-    p.inputs["Roughness"].default_value = 0.72
-    p.inputs["Specular IOR Level"].default_value = 0.32
+    # BSDF: matte uncoated board. Very rough, low specular, paper fuzz at
+    # grazing angles, only a trace of light through the board (more reads waxy).
+    p.inputs["Roughness"].default_value = 0.80
+    p.inputs["Specular IOR Level"].default_value = 0.25
     p.inputs["Coat Weight"].default_value = 0.0
-    p.inputs["Sheen Weight"].default_value = 0.28
-    p.inputs["Sheen Roughness"].default_value = 0.55
-    p.inputs["Subsurface Weight"].default_value = 0.10
+    p.inputs["Sheen Weight"].default_value = 0.40
+    p.inputs["Sheen Roughness"].default_value = 0.60
+    p.inputs["Subsurface Weight"].default_value = 0.03
     p.inputs["Subsurface Radius"].default_value = (1.0, 0.75, 0.5)
-    p.inputs["Subsurface Scale"].default_value = 0.0008
+    p.inputs["Subsurface Scale"].default_value = 0.0003
     p.subsurface_method = "RANDOM_WALK"
 
     tc = nd("ShaderNodeTexCoord", -1600, 0)
@@ -258,15 +331,23 @@ def matte_paper(fold_mm=(10.37, 58.46, 62.46), total_mm=108.53):
     L.new(uvn.outputs["UV"], sep.inputs[0])
     u, v = sep.outputs["X"], sep.outputs["Y"]
     seed = math("MULTIPLY", oi.outputs["Random"], 100.0, -1400, -250)
+    # fibre coordinates: stretched along the board's grain (across the width)
+    fib = nd("ShaderNodeMapping", -1400, -500)
+    fib.inputs["Scale"].default_value = (1.0, 4.0, 4.0)
+    L.new(tc.outputs["Object"], fib.inputs["Vector"])
 
-    def noise(scale, detail, x, y, rough=0.55):
+    def noise(scale, detail, x, y, rough=0.55, vec=None):
         n = nd("ShaderNodeTexNoise", x, y, Scale=scale, Detail=detail, Roughness=rough)
         n.noise_dimensions = "4D"
-        L.new(tc.outputs["Object"], n.inputs["Vector"])
+        L.new(vec if vec is not None else tc.outputs["Object"], n.inputs["Vector"])
         L.new(seed, n.inputs["W"])
         return n.outputs["Fac"]
 
-    # colour: faint per-book mottling (+-3 %), cream base kept
+    fine = noise(9000.0, 4.0, -1100, -350, 0.5)                     # ~0.1 mm tooth
+    fibre = noise(2500.0, 3.0, -1100, -500, 0.6, fib.outputs[0])     # fibre streaks ~0.4 x 0.1 mm
+    cockle = noise(60.0, 1.0, -1100, -650, 0.4)                       # slow ~15 mm wave
+
+    # colour: faint per-book mottling (+-3 %) plus darker fibre flecks
     mott = noise(160.0, 3.0, -1100, 500)
     base = nd("ShaderNodeMix", -800, 500)
     base.data_type = "RGBA"
@@ -274,42 +355,57 @@ def matte_paper(fold_mm=(10.37, 58.46, 62.46), total_mm=108.53):
     base.inputs[6].default_value = hexc("#E9E3D8")
     base.inputs[7].default_value = hexc("#F6F2EA")
     L.new(mott, base.inputs[0])
+    fleck = nd("ShaderNodeMix", -550, 500)
+    fleck.data_type = "RGBA"
+    fleck.blend_type = "MIX"
+    fleck.inputs[7].default_value = hexc("#D6CEC0")
+    L.new(math("MULTIPLY", math("MAXIMUM", math("SUBTRACT", fibre, 0.56, -800, 650), 0.0, -700, 650), 2.5, -600, 650, clamp=True), fleck.inputs[0])
+    L.new(base.outputs[2], fleck.inputs[6])
 
     # creases: distance (in mm) to the nearest fold line along the strip
     dmin = None
     for f in fold_mm:
         d = math("ABSOLUTE", math("SUBTRACT", math("MULTIPLY", v, total_mm, -1200, 100), f, -1050, 100), None, -900, 100)
         dmin = d if dmin is None else math("MINIMUM", dmin, d, -750, 100)
-    crease = math("SUBTRACT", 1.0, math("DIVIDE", dmin, 0.45, -600, 100), -450, 100, clamp=True)  # 1 on the score line
+    crease = math("SUBTRACT", 1.0, math("DIVIDE", dmin, 0.35, -600, 100), -450, 100, clamp=True)  # 1 on the score line
     pale = nd("ShaderNodeMix", -300, 500)
     pale.data_type = "RGBA"
     pale.blend_type = "SCREEN"
     pale.inputs[7].default_value = hexc("#FFFDF8")
-    L.new(math("MULTIPLY", crease, 0.35, -450, 350), pale.inputs[0])
-    L.new(base.outputs[2], pale.inputs[6])
+    L.new(math("MULTIPLY", crease, 0.30, -450, 350), pale.inputs[0])
+    L.new(fleck.outputs[2], pale.inputs[6])
     L.new(pale.outputs[2], p.inputs["Base Color"])
 
-    # roughness: 0.66 to 0.80 across the sheet, rougher in the crease
+    # roughness: 0.76 to 0.90, following the tooth, rougher in the crease
     rvar = noise(40.0, 2.0, -1100, -50)
-    r = math("ADD", math("MULTIPLY", rvar, 0.14, -800, -50), 0.66, -650, -50)
-    L.new(math("ADD", r, math("MULTIPLY", crease, 0.15, -650, -150), -450, -80), p.inputs["Roughness"])
+    r = math("ADD", math("MULTIPLY", rvar, 0.10, -800, -50), 0.76, -650, -50)
+    r = math("ADD", r, math("MULTIPLY", fine, 0.06, -650, 0), -550, -50)
+    L.new(math("ADD", r, math("MULTIPLY", crease, 0.10, -650, -150), -450, -80), p.inputs["Roughness"])
 
-    # height: tooth + cockle + bow - crease groove
-    tooth = noise(5200.0, 8.0, -1100, -400, 0.6)
-    cockle = noise(330.0, 2.0, -1100, -600)
     # bow: sin(pi u) * sin(pi s) over each panel, s = position within the panel
     def panel_bow(a_mm, b_mm, y):
         s = math("DIVIDE", math("SUBTRACT", math("MULTIPLY", v, total_mm, -1200, y), a_mm, -1050, y), b_mm - a_mm, -900, y, clamp=True)
         return math("MULTIPLY", math("SINE", math("MULTIPLY", s, math_pi, -750, y), None, -600, y),
                     math("SINE", math("MULTIPLY", u, math_pi, -750, y - 60), None, -600, y - 60), -450, y)
-    bow = math("ADD", panel_bow(fold_mm[0], fold_mm[1], -800), panel_bow(fold_mm[2], total_mm, -950), -300, -850)
+    bow = math("ADD", panel_bow(panels[0][0], panels[0][1], -800), panel_bow(panels[1][0], panels[1][1], -950), -300, -850)
 
-    h = math("ADD", math("MULTIPLY", tooth, 1.0, -800, -400), math("MULTIPLY", cockle, 2.0, -800, -600), -650, -500)
-    h = math("ADD", h, math("MULTIPLY", bow, 6.0, -150, -850), -150, -500)
-    h = math("SUBTRACT", h, math("MULTIPLY", crease, 2.5, -300, -300), 0, -450)
-    bump = nd("ShaderNodeBump", 200, -400, Strength=1.0, Distance=0.00008)
+    # height in units of 10 um: tooth 25 um, fibre 18 um, cockle 40 um,
+    # bow 250 um, crease groove 100 um
+    h = math("ADD", math("MULTIPLY", fine, 2.5, -800, -350), math("MULTIPLY", fibre, 1.8, -800, -500), -650, -420)
+    h = math("ADD", h, math("MULTIPLY", cockle, 4.0, -800, -650), -500, -500)
+    h = math("ADD", h, math("MULTIPLY", bow, 25.0, -150, -850), -150, -500)
+    h = math("SUBTRACT", h, math("MULTIPLY", crease, 10.0, -300, -300), 0, -450)
+    bump = nd("ShaderNodeBump", 200, -400, Strength=1.0, Distance=0.00001)
     L.new(h, bump.inputs["Height"])
     L.new(bump.outputs["Normal"], p.inputs["Normal"])
+
+    # die-cut edge: fibrous core, dead matte
+    me_ = bpy.data.materials.get("Cover_CutEdge_Core")
+    if me_:
+        pe = next(n for n in me_.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        pe.inputs["Roughness"].default_value = 0.95
+        pe.inputs["Specular IOR Level"].default_value = 0.2
+        pe.inputs["Sheen Weight"].default_value = 0.5
 
     # inside face and stems: same per-book tooth, a little translucency
     for name in ("Cover_Inside_Unprinted", "Stem_Card"):
@@ -317,9 +413,10 @@ def matte_paper(fold_mm=(10.37, 58.46, 62.46), total_mm=108.53):
         if not mi:
             continue
         pi_ = next(n for n in mi.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-        pi_.inputs["Subsurface Weight"].default_value = 0.08
+        pi_.inputs["Subsurface Weight"].default_value = 0.03
         pi_.inputs["Subsurface Radius"].default_value = (1.0, 0.75, 0.5)
-        pi_.inputs["Subsurface Scale"].default_value = 0.0006
+        pi_.inputs["Subsurface Scale"].default_value = 0.0003
+        pi_.inputs["Sheen Weight"].default_value = 0.35
         for n in mi.node_tree.nodes:
             if n.type == "BUMP":
                 n.inputs["Distance"].default_value = max(n.inputs["Distance"].default_value, 0.00006)
@@ -431,7 +528,11 @@ def main():
     if not a.grade_only:
         relight(sc, a.k if a.k is not None else (0.48 if a.look == "lantern" else 1.0), a.look)
         if a.cover == "matte":
-            matte_paper()
+            g = paper_geometry()
+            if g:
+                matte_paper(*g)
+            else:
+                matte_paper()
     grade(sc, a.lift, a.grain)
     if a.samples:
         sc.cycles.samples = a.samples

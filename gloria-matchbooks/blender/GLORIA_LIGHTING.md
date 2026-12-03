@@ -150,3 +150,29 @@ Notes:
 python relight_gloria_evening.py -- --src Drop_v02/Drop_v02.blend --out Drop_v04/Drop_v04.blend \
     --stills 10,25,40,60,80,100,130,170,210 --still-dir Drop_v04/stills --samples 32
 ```
+
+## v05: surface audit (why v04 still read as plastic)
+
+The audit renders a 2x close-up of frame 210 (`Drop_v05_tests/surface_audit_v04_vs_v05_crop.png`, v04 on top, v05 below). A 256-sample render without the denoiser looked the same as the denoised 32-sample one, so the denoiser was not the cause. The plastic cues were in the geometry and the bump.
+
+| Plastic cue in v04 | Why it reads as plastic | v05 fix |
+|---|---|---|
+| Round 3 mm bottom fold (a semicircle) | Paperboard can't bend that round; a round, glossy-shaded bead reads as moulded | Squared U fold: two 0.6 mm bends with a flat 0.9 mm spine, like a scored and folded board |
+| Smooth-shaded cut edges | The 0.45 mm thickness was shaded as a soft rounded band, like an injection-moulded rim | Thickness baked into the mesh; shading split sharp at 30 degrees, so the die-cut edge is a crisp, separate face |
+| Pebbled 80 µm bump | Uniform round blobs read as vinyl or leatherette | 0.1 mm fine tooth plus fibre streaks stretched along the board's grain |
+| Lumpy 3 mm cockle | Dented, like soft plastic | A slow, very shallow 15 mm cockle |
+| Subsurface 0.10 at 0.8 mm | Light soaked in and glowed, so it looked waxy | 0.03 at 0.3 mm: a hint of translucency only on the thin edges |
+| Roughness 0.66 to 0.80, specular 0.32 | Still enough of a sheet highlight to look coated | Roughness 0.76 to 0.90, specular 0.25, sheen 0.40 for the soft fuzz paper has at grazing angles |
+| Clean, even colour | Paper has fibre flecks | Darker #D6CEC0 fibre flecks mixed into the mottled stock |
+| Cut edge the same as the face | Board edges are rough and dull | Edge material: roughness 0.95, specular 0.2, sheen 0.5 |
+
+Notes:
+- The new fold shape is render-only. The physics hull from v02 is unchanged; the squared corners sit within about 0.4 mm of it.
+- The crease lines are recomputed for the new fold positions.
+- `--cover matte` (the default) applies both `paper_geometry()` and `matte_paper()`.
+
+### Reproduce
+```
+python relight_gloria_evening.py -- --src Drop_v02/Drop_v02.blend --out Drop_v05/Drop_v05.blend \
+    --stills 10,25,40,60,80,100,130,170,210 --still-dir Drop_v05/stills --samples 32
+```
