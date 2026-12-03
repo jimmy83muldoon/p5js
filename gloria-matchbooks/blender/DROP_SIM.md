@@ -64,3 +64,12 @@ python sim_matchbook_drop.py --out Drop_v02/Drop_v02.blend --count 10 --drop-win
   - 20 instances (`Matchbook_01` to `Matchbook_20`), each keyed at 60 Hz with linear interpolation and quaternion rotation. Each one is hidden until its release.
   - `FloorCam`, the under-glass lights, and a wireframe reference of the glass (not rendered).
 - **Render:** Cycles, Standard view transform, motion blur with a 0.5 shutter. Swap in your own lighting and materials freely; the motion is baked.
+
+## v02: 40 books, Framer portrait slot
+- **Target:** the portrait video slot on the project page (Image Wrapper under image 7). It has a fixed 0.77 aspect ratio and is 690 px tall on desktop, so it shows at about 531 x 690. At 2x for retina that's about 1062 x 1380.
+- **Render size:** 1080 x 1404. That's 0.769, about 2x desktop, and both sides are even so H.264 encodes cleanly. Phone shows the slot 508 px tall, so the same file covers it.
+- **Run:** 40 books, seed 4, released over 3.4 s. The clip is 7 s (210 frames). 99.8% of the frame is covered at the end; the rest is shadowed faces of books, with no backdrop visible. The pile is still by about 5.5 s.
+```
+python sim_matchbook_drop.py --out Drop_v02/Drop_v02.blend --count 40 --seed 4 --aspect 0.77 --drop-window 3.4 --length 7
+```
+- **Encode for Framer:** H.264 MP4, `-pix_fmt yuv420p -movflags +faststart`, muted and looping. Keep the file light.

@@ -269,7 +269,7 @@ def hull2d(pts):
     return np.array(lo[:-1] + up[:-1])
 
 
-def coverage(hull, pos, quat, frame_w, frame_h, grid=60):
+def coverage(hull, pos, quat, frame_w, frame_h, grid=120):
     """Fraction of the camera frame (on the glass) hidden by books, from below."""
     gx, gy = np.meshgrid(np.linspace(-frame_w / 2, frame_w / 2, grid),
                          np.linspace(-frame_h / 2, frame_h / 2, int(grid * frame_h / frame_w)))
