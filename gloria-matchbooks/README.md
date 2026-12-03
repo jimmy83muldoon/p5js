@@ -7,3 +7,5 @@ Research and Blender builds for unbranded restaurant matchbooks (Gloria, William
 - `blender/SPEC_30_STRIKE.md`: construction spec for the 30-strike specialty matchbook.
 - `blender/build_matchbook_30.py`: procedural matchbook model (closed, half-open, open).
 - `blender/sim_matchbook_drop.py`: physics drop of matchbooks onto the camera "floor".
+- `blender/relight_gloria_evening.py`: Gloria evening relight of a finished drop (no re-sim); notes in `blender/GLORIA_LIGHTING.md`.
+- `blender/Drop_v03/`: the 40-book portrait drop in the Gloria evening look.

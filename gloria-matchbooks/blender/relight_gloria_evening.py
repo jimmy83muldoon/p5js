@@ -1,0 +1,195 @@
+"""Gloria evening relight for a finished drop scene (no re-simulation).
+
+Loads a Drop_vNN.blend, swaps the neutral studio light for the low-key evening
+look measured from Gloria's booth photo and the gloriabk.com hero video, and
+saves a new .blend (optionally rendering stills).
+
+What the references show (see GLORIA_LIGHTING.md):
+  * small hot paper practicals (square sconces, a rice-paper lantern), ~2600 K
+  * candle tealights on the table, ~1850 K, the only light low in the frame
+  * everything else falls to near-black warm brown; median luma ~45 to 57 / 255
+  * the hero adds a cool green-teal spill from the street side of the glass
+
+Usage:
+  python relight_gloria_evening.py -- --src Drop_v02/Drop_v02.blend \
+      --out Drop_v03/Drop_v03.blend [--stills 10,40,80,130,210 --still-dir DIR --res 540 --samples 32]
+"""
+import sys, math, argparse, random
+import bpy
+from mathutils import Vector
+
+
+def kelvin_rgb(k):
+    """Approximate blackbody colour (linear-ish RGB, max channel = 1)."""
+    t = k / 100.0
+    if t <= 66:
+        r = 255.0
+        g = 99.4708025861 * math.log(t) - 161.1195681661
+        b = 0.0 if t <= 19 else 138.5177312231 * math.log(t - 10) - 305.0447927307
+    else:
+        r = 329.698727446 * (t - 60) ** -0.1332047592
+        g = 288.1221695283 * (t - 60) ** -0.0755148492
+        b = 255.0
+    c = [max(0.0, min(255.0, v)) / 255.0 for v in (r, g, b)]
+    # sRGB-encoded approximation -> linear
+    return tuple(v ** 2.2 for v in c)
+
+
+def wb(k, ref=3000.0):
+    """Light colour as a camera white-balanced to `ref` kelvin would record it,
+    which is how the reference photos read: warm, but whites stay cream."""
+    a, b = kelvin_rgb(k), kelvin_rgb(ref)
+    c = [x / max(y, 1e-4) for x, y in zip(a, b)]
+    m = max(c)
+    return tuple(v / m for v in c)
+
+
+def hexc(h, a=1.0):
+    h = h.lstrip("#")
+    return tuple((int(h[i:i + 2], 16) / 255.0) ** 2.2 for i in (0, 2, 4)) + (a,)
+
+
+def aim(ob, loc, target):
+    ob.location = loc
+    ob.rotation_euler = (Vector(target) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
+
+
+def light(coll, name, kind, loc, target, power, colour, size=0.1, visible=False):
+    ld = bpy.data.lights.new(name, kind)
+    ld.energy = power
+    ld.color = colour[:3]
+    if kind == "AREA":
+        ld.size = size
+    else:
+        ld.shadow_soft_size = size
+    ob = bpy.data.objects.new(name, ld)
+    aim(ob, loc, target)
+    ob.visible_camera = visible
+    coll.objects.link(ob)
+    return ob
+
+
+def emissive(name, colour, strength):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Color"].default_value = colour
+    em.inputs["Strength"].default_value = strength
+    nt.links.new(em.outputs[0], out.inputs[0])
+    return m
+
+
+def flicker(ob, base, fps, frames, seed, depth=0.18):
+    """Candle flicker: slow breathing plus small random gusts, keyed every 2 frames."""
+    rnd = random.Random(seed)
+    ld = ob.data
+    ph = rnd.uniform(0, 6.28)
+    for f in range(1, frames + 1, 2):
+        t = f / fps
+        v = 1.0 + depth * (0.55 * math.sin(2.1 * t + ph) + 0.3 * math.sin(5.3 * t + 2 * ph)
+                           + 0.35 * rnd.uniform(-1, 1))
+        ld.energy = base * v
+        ld.keyframe_insert("energy", frame=f)
+
+
+def relight(sc, k=1.0):
+    old = [o for o in sc.objects if o.type == "LIGHT"]
+    for o in old:
+        bpy.data.objects.remove(o, do_unlink=True)
+    coll = bpy.data.collections.get("Gloria_Evening") or bpy.data.collections.new("Gloria_Evening")
+    if coll.name not in sc.collection.children:
+        sc.collection.children.link(coll)
+
+    # colours sampled from the booth photo: lit wall #8F674F -> #FFB88D normalised,
+    # tealight glass #E5BD91; candle pushed a little deeper than the paper shades
+    candle = hexc("#FFA866")
+    paper = hexc("#FFC59A")
+    fps = sc.render.fps
+    nfr = sc.frame_end
+
+    # 1. Tealights: two small, low, warm sources just under the glass near the
+    #    frame edges, as if the table's candles sit beside the camera. The only
+    #    strong light on the faces that point at the camera.
+    c1 = light(coll, "Tealight_A", "POINT", (-0.12, -0.19, -0.012), (0, 0, 0), 1.1 * k, candle, 0.012)
+    c2 = light(coll, "Tealight_B", "POINT", (0.17, 0.10, -0.02), (0, 0, 0), 0.45 * k, candle, 0.012)
+    flicker(c1, c1.data.energy, fps, nfr, 3)
+    flicker(c2, c2.data.energy, fps, nfr, 11)
+
+    # 2. Paper lantern overhead: visible, soft, out of focus through the gaps
+    #    before the pile closes, and the warm rim on the books' top edges.
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.22, location=(0.34, 0.52, 2.3), segments=48, ring_count=24)
+    lan = bpy.context.active_object
+    lan.name = "Paper_Lantern"
+    lan.scale = (1.0, 1.0, 0.82)
+    lan.data.materials.append(emissive("PaperLantern_Emit", paper[:3] + (1.0,), 5.0 * k))
+    for c in lan.users_collection:
+        c.objects.unlink(lan)
+    coll.objects.link(lan)
+    lan.visible_shadow = False
+    light(coll, "Lantern_Glow", "POINT", (0.34, 0.52, 2.3), (0, 0, 0), 140 * k, paper, 0.22)
+
+    # 3. Square paper sconce off to one side, high: warm raking key on the
+    #    falling books' sides, the "wall" light in the booth photo.
+    light(coll, "Sconce_Key", "AREA", (-1.1, 0.2, 1.1), (0, 0, 0.3), 45 * k, paper, 0.16)
+
+    # 4. Street spill: faint cool green-teal from the window side (the hero's split tone).
+    light(coll, "Street_Spill", "AREA", (1.4, -0.9, 0.9), (0, 0, 0.2), 14 * k, hexc("#7FA89A"), 1.6)
+
+    # 5. Bounce from the dark walnut / marble below: very low warm fill so the
+    #    shadow sides read as deep brown rather than dead black.
+    light(coll, "Walnut_Bounce", "AREA", (0.0, 0.0, -0.30), (0, 0, 0), 0.12 * k, hexc("#8F674F"), 0.8)
+
+    # Room: dark warm ceiling, falls off to near black.
+    w = sc.world.node_tree.nodes["Background"]
+    w.inputs["Color"].default_value = hexc("#302013")
+    w.inputs["Strength"].default_value = 0.10
+
+    sc.view_settings.view_transform = "Standard"
+    sc.view_settings.look = "Medium High Contrast"
+    sc.view_settings.exposure = 0.0
+    sc.view_settings.gamma = 1.0
+    # shallower depth of field: candlelit, wide open
+    cam = sc.camera
+    cam.data.dof.aperture_fstop = 2.8
+    sc.cycles.blur_glossy = 0.5
+    return coll
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--src", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--k", type=float, default=1.0, help="overall light scale")
+    ap.add_argument("--stills", default="")
+    ap.add_argument("--still-dir", default="")
+    ap.add_argument("--res", type=int, default=0)
+    ap.add_argument("--samples", type=int, default=0)
+    a = ap.parse_args(argv)
+
+    bpy.ops.wm.open_mainfile(filepath=a.src)
+    sc = bpy.context.scene
+    relight(sc, a.k)
+    if a.samples:
+        sc.cycles.samples = a.samples
+    if a.res:
+        asp = sc.render.resolution_x / sc.render.resolution_y
+        sc.render.resolution_x = a.res
+        sc.render.resolution_y = int(round(a.res / asp / 2)) * 2
+    bpy.ops.wm.save_as_mainfile(filepath=a.out)
+    if a.stills:
+        import os
+        os.makedirs(a.still_dir, exist_ok=True)
+        for f in [int(x) for x in a.stills.split(",")]:
+            sc.frame_set(f)
+            sc.render.filepath = os.path.join(a.still_dir, "f%04d.png" % f)
+            bpy.ops.render.render(write_still=True)
+            print("RENDERED", sc.render.filepath, flush=True)
+
+
+if __name__ == "__main__":
+    main()
