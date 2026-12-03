@@ -1,0 +1,66 @@
+# Matchbook drop: physics sim notes
+
+`sim_matchbook_drop.py` builds 20 closed 30-strike matchbooks, simulates them falling onto the camera, and bakes the result into `Drop_v01/Drop_v01.blend`. The baked file plays in any Blender without re-simulating.
+
+## The shot
+- **Camera:** sits 15 cm below an invisible glass floor (the lens plane) and looks straight up. It's a 30 mm lens at f/5.6, focused on the glass.
+- **Frame:** at the glass it's 9.6 x 12 cm, a 4:5 portrait. Set `--aspect` and `--res` for another size.
+- **Drop:** books are released from 0.8 to 1.8 m up over 2.6 s.
+- **Timing:**
+  - 0 to 0.5 s: first specks appear.
+  - About 1 s: the pile starts.
+  - About 3 s: the frame is full.
+  - 4 s: everything is still.
+- The clip runs 6 s at 30 fps (180 frames).
+
+## Why MuJoCo instead of Blender rigid bodies
+- **Small objects:** Blender's Bullet solver is unreliable for objects a few centimetres across without scaling the scene.
+- **No air model:** without aerodynamics, a 4.7 g card falls like a brick.
+- **What MuJoCo adds:** its ellipsoid fluid model applies drag, lift and rotational damping, which is what makes cards wobble and drift as they fall. The contacts are stiff and stable at real scale, with a 0.4 ms timestep.
+
+## Physical inputs
+| Item | Value | Basis |
+|---|---|---|
+| Matchbook mass | 4.66 g | Computed from the model's own part volumes and material densities |
+| Mass breakdown | cover 1.76 g, stems 1.99 g, heads 0.79 g, striker 0.05 g, staple 0.06 g | Same |
+| Centre of mass | about 2 mm toward the front of centre, 24.8 mm up (heads and staple almost balance) | Same |
+| Inertia | full tensor from the same meshes | Same |
+| Collision shape | convex hull of the closed book | |
+| Air | density 1.204 kg/m3, viscosity 1.81e-5 Pa s | 20 C |
+| Friction | coated board on glass 0.35, board on board 0.45 | Estimate |
+| Bounce | stiff, under-damped contact, so a flat landing rebounds under 1 mm and a corner strike can hop a few cm | |
+
+Material densities (kg/m3): cover 667 (18 pt board at 300 g/m2), stems 650, heads 1600, striker 1800, staple 7850. These are estimates. Weigh a real book: the sim's 4.66 g should be within about 10%.
+
+## Measured from the v01 bake
+- **Peak speed:** 4.5 m/s. In a vacuum it would be 5.9 m/s; air drag and pile impacts slow it.
+- **Rebound:** median under 1 mm. The largest is a 4.4 cm hop from a corner-first strike.
+- **Settling:** the fastest book is at 10 mm/s at 3.5 s and under 1 mm/s from 4 s.
+- **Coverage:** 98% of the frame is hidden by books at the end.
+
+## Aiming
+Each book is first dropped alone to measure its air drift, then its release point is offset so it lands on its target. Targets cover 90% of the frame.
+
+After landing, collisions in the pile take over. These are chaotic, so the script tries `--search N` seeds and keeps the one that covers the most of the frame. Seed 7 covers 98% with 20 books. With 10 books and a 1.6 s drop window, the best of 6 seeds covers 81% at the default camera depth, and 87% with `--cam-depth 0.10`, where each book fills most of the frame width.
+
+## Re-running
+```
+python sim_matchbook_drop.py --out Drop_v02/Drop_v02.blend --count 20 --seed 7
+python sim_matchbook_drop.py --out Drop_v02/Drop_v02.blend --count 10 --drop-window 1.6 --search 12
+```
+
+## Options
+| Option | What it sets |
+|---|---|
+| `--heights 0.8,1.8` | Release height range above the glass |
+| `--drop-window 2.6` | Seconds over which books are released |
+| `--spread 0.9` | Fraction of the frame the landing targets span |
+| `--tip "Red PMS 032"` | Match tip colour |
+| `--render-stills 30,90,180` | Frames to render as stills |
+
+## Blender scene contents
+- **`Matchbook30` collection:** the detailed book, excluded from the view layer. It's the instancing source.
+- **`Drop` collection:**
+  - 20 instances (`Matchbook_01` to `Matchbook_20`), each keyed at 60 Hz with linear interpolation and quaternion rotation. Each one is hidden until its release.
+  - `FloorCam`, the under-glass lights, and a wireframe reference of the glass (not rendered).
+- **Render:** Cycles, Standard view transform, motion blur with a 0.5 shutter. Swap in your own lighting and materials freely; the motion is baked.

@@ -18,4 +18,4 @@
 - **Budget path for Gloria:** 1–2 spot colors on stock board costs much less than full color. Concept 2 (First Light) is one color on kraft, which makes it the cheapest. For Last Call, keep in mind that the glow is only a screen preview; on paper it's a fluorescent spot ink.
 
 ## About Gloria
-The Infatuation lists Gloria as an all-day, Australian-leaning restaurant at **544 Union Ave, Williamsburg**, from the team behind the Glory Days cafe downstairs ([Infatuation](https://www.theinfatuation.com/new-york/reviews/gloria-williamsburg)). Check the address, tagline and any handle with the restaurant before printing. All the copy lives in `CONFIG` at the top of `sketch.js`.
+The Infatuation lists Gloria as an all-day, Australian-leaning restaurant at **544 Union Ave, Williamsburg**, from the team behind the Glory Days cafe downstairs ([Infatuation](https://www.theinfatuation.com/new-york/reviews/gloria-williamsburg)). Check the address, tagline and any handle with the restaurant before printing.

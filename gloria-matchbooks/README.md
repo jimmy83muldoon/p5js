@@ -1,10 +1,9 @@
-# Gloria matchbooks (p5.js)
+# Gloria matchbooks
 
-Five matchbook cover concepts for Gloria (Williamsburg, Brooklyn). Each one has a closed front and back mockup, an open 20-strike mockup, and a flat print strip with fold and bleed guides.
+Research and Blender builds for unbranded restaurant matchbooks (Gloria, Williamsburg, Brooklyn).
 
-- Open `index.html` in a browser, or serve the folder. Keys `0`–`5` switch views, `S` saves the board and `P` saves the 600 dpi print strip.
-- Edit names and addresses in `CONFIG` at the top of `sketch.js`.
-- `renders/` contains pre-rendered boards and print strips.
-- `RESEARCH.md` has the Brooklyn matchbook research and print specs.
-
-The dieline is approximate. Place the art on your printer's template before ordering.
+- `RESEARCH.md`: Brooklyn matchbook research and print specs.
+- `MATCHBOX_SPEC.md`: matchbox and matchbook options, sizes and materials.
+- `blender/SPEC_30_STRIKE.md`: construction spec for the 30-strike specialty matchbook.
+- `blender/build_matchbook_30.py`: procedural matchbook model (closed, half-open, open).
+- `blender/sim_matchbook_drop.py`: physics drop of matchbooks onto the camera "floor".
