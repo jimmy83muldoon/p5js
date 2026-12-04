@@ -485,7 +485,13 @@ def main():
         rel = solve_releases(xml, drops)
         samples, land, ke = simulate(xml, drops, rel, t_end=a.length, sample_hz=FPS * 2)
         cov = coverage(hull, samples[-1][1], samples[-1][2], frame_w, frame_h)[0]
-        print(f"seed {seed}: frame covered {cov * 100:.1f}%", flush=True)
+        if COVER_Z is not None:
+            # glass-layer coverage, minus a heavy penalty for any hole through the whole pile
+            COVER_Z, cz = None, COVER_Z
+            full = coverage(hull, samples[-1][1], samples[-1][2], frame_w, frame_h)[0]
+            COVER_Z = cz
+            print(f"seed {seed}: glass layer {cov * 100:.1f}%, whole pile {full * 100:.2f}%", flush=True)
+            cov = cov - 4.0 * (1.0 - full)
         if best is None or cov > best[0]:
             best = (cov, seed, drops, rel, samples, land, ke)
     cov, a.seed, drops, rel, samples, land, ke = best
