@@ -176,3 +176,26 @@ Notes:
 python relight_gloria_evening.py -- --src Drop_v02/Drop_v02.blend --out Drop_v05/Drop_v05.blend \
     --stills 10,25,40,60,80,100,130,170,210 --still-dir Drop_v05/stills --samples 32
 ```
+
+## Branded cover artwork (Figma dieline to Blender)
+
+**Figma dieline.** It lives in the Gloria Logo file, Case Study page, under the GLORIA 5A and 5B frames, as "Matchbook Dieline (Gloria 30-strike)". It has three artboards, each drawn as the face looks on the closed book, upright:
+
+| Artboard | Trim | Notes |
+|---|---|---|
+| Matchbook FRONT | 53.98 x 47.63 mm | Art below the dashed line prints on the tuck flap (bottom 9.53 mm). The staple crown sits over it. |
+| Matchbook BACK | 53.98 x 47.63 mm | The striker (6.35 mm tall, 11 mm up from the bottom fold) prints over the art. The staple clinch is near the bottom. |
+| Matchbook SPINE | 53.98 x 4.0 mm | The top fold, seen from above, with the front edge at the bottom. |
+
+- **Scale and bleed:** 10 px = 1 mm, with 3.175 mm (1/8 in) bleed on every side.
+- **Layers:** the art goes in each artboard's `Artwork` layer. `Guides` is locked reference.
+
+**Pulling the art into Blender:**
+1. Export each `Artwork` layer on its own, without the guides, at 2x (20 px per mm). Through the Figma MCP this is `get_screenshot` with `contentsOnly: true` and `maxDimension: 1207`.
+2. Run `apply_cover_art.py`. It works out where each row of the cover's printed strip sits (flap, bottom fold, back, top fold, front) from the model's own geometry. It mirrors the front, flap and spine as the UVs need, writes `cover_print_texture.png` next to the output, and packs it into the .blend.
+3. The texture is multiplied over the paper colour in the cover material, so white areas keep the paper's mottle and fibre.
+
+```
+python apply_cover_art.py -- --src Drop_v06/Drop_v06.blend --out Drop_v07/Drop_v07.blend \
+    --front art/front.png --back art/back.png --spine art/spine.png
+```
