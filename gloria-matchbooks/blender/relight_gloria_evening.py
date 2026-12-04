@@ -504,6 +504,59 @@ def grade(sc, lift=1.0, grain=0.06, lift_hex="#1C1A10"):
     return ng
 
 
+def flip_books(sc, names, settle_frame=210):
+    """Turn books over (180 deg about their own height axis) so the other face shows.
+
+    Each baked rotation key q becomes q * flip, a rotation in the book's own frame.
+    Right-multiplying by a fixed quaternion is linear in q, so the linear key
+    interpolation stays consistent. (Blender's delta rotation would spin the book
+    in world space instead, so it can't be used here.) The cover's thickness isn't
+    centred on the body's centre of mass, so a small vertical delta location puts
+    the flipped book back on the glass at the settle frame.
+    """
+    from mathutils import Quaternion
+    asset = bpy.data.collections["Matchbook30"]
+    dg = bpy.context.evaluated_depsgraph_get()
+    pts = []
+    for ob in asset.all_objects:
+        if ob.type == "MESH":
+            mw = ob.matrix_world
+            pts += [mw @ v.co for v in ob.evaluated_get(dg).data.vertices]
+    off = asset.instance_offset
+    flip = Quaternion((0, 0, 1), math.pi)
+    for n in names:
+        e = bpy.data.objects[n]
+        sc.frame_set(settle_frame)
+        before = min((e.matrix_world @ (p - off)).z for p in pts)
+        act = e.animation_data.action
+        fcs = {}
+        for fc in act.fcurves if hasattr(act, "fcurves") else []:
+            if fc.data_path == "rotation_quaternion":
+                fcs[fc.array_index] = fc
+        if len(fcs) != 4:  # layered actions (Blender 4.4+)
+            for layer in act.layers:
+                for strip in layer.strips:
+                    for bag in strip.channelbags:
+                        for fc in bag.fcurves:
+                            if fc.data_path == "rotation_quaternion":
+                                fcs[fc.array_index] = fc
+        keys = len(fcs[0].keyframe_points)
+        for k in range(keys):
+            q = Quaternion([fcs[c].keyframe_points[k].co[1] for c in range(4)])
+            q2 = q @ flip
+            for c in range(4):
+                fcs[c].keyframe_points[k].co[1] = q2[c]
+        for fc in fcs.values():
+            fc.update()
+        sc.frame_set(settle_frame)
+        after = min((e.matrix_world @ (p - off)).z for p in pts)
+        e.delta_location = (0.0, 0.0, before - after)
+        sc.frame_set(settle_frame)
+        fixed = min((e.matrix_world @ (p - off)).z for p in pts)
+        print(f"flipped {n} ({keys} keys): lowest point {before * 1000:.2f} mm -> {after * 1000:.2f} mm, "
+              f"after correction {fixed * 1000:.2f} mm")
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     ap = argparse.ArgumentParser()
@@ -521,6 +574,7 @@ def main():
     ap.add_argument("--lift", type=float, default=1.0, help="lifted-blacks veil strength (0 = off)")
     ap.add_argument("--grain", type=float, default=0.06, help="film grain strength (0 = off)")
     ap.add_argument("--grade-only", action="store_true", help="src is already relit: only (re)build the grade")
+    ap.add_argument("--flip", default="", help="comma-separated book names to turn over, e.g. Matchbook_05")
     a = ap.parse_args(argv)
 
     bpy.ops.wm.open_mainfile(filepath=a.src)
@@ -533,6 +587,8 @@ def main():
                 matte_paper(*g)
             else:
                 matte_paper()
+    if a.flip:
+        flip_books(sc, [n.strip() for n in a.flip.split(",") if n.strip()])
     grade(sc, a.lift, a.grain)
     if a.samples:
         sc.cycles.samples = a.samples
