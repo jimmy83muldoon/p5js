@@ -83,6 +83,8 @@ def main():
     ap.add_argument("--extra-gap", type=float, default=0.16, help="seconds between extra releases")
     ap.add_argument("--variants", type=int, default=6, help="extra-drop variants to try")
     ap.add_argument("--variant-seed", type=int, default=1000, help="first random seed for the variants")
+    ap.add_argument("--polish", type=int, default=0,
+                    help="then re-aim only the last extra book at the remaining holes, trying this many times")
     a, rest = ap.parse_known_args(argv)
 
     heights = (0.8, 1.8)
@@ -119,6 +121,27 @@ def main():
     print(f"using whole pile {best[0][0] * 100:.2f}%, glass layer {best[0][1] * 100:.1f}%", flush=True)
 
     chosen = best[1]
+    if a.polish and best[0][0] < 0.99995:
+        # holes left by everything except the last extra book
+        held = [dict(d) for d in chosen]
+        held[-1]["t"] = 1e9
+        relh = sim.solve_releases(xml, held[:-1] + [dict(chosen[-1])])
+        sh, _, _ = sim.simulate(xml, held, relh, t_end=a.length, sample_hz=sim.FPS * 2)
+        last_t = chosen[-1]["t"]
+        for p_ in range(a.polish):
+            rnd = random.Random(5000 + p_)
+            tgt = pick_targets(hull, sh[-1][1], sh[-1][2], frame_w, frame_h, 1, rnd)
+            drops = chosen[:-1] + extra_drops(tgt, last_t, 0.0, heights, rnd)
+            rel = sim.solve_releases(xml, drops)
+            s, _, _ = sim.simulate(xml, drops, rel, t_end=a.length, sample_hz=sim.FPS * 2)
+            full, low = score(hull, s, frame_w, frame_h)
+            print(f"polish {p_}: whole pile {full * 100:.2f}%, glass layer {low * 100:.1f}%", flush=True)
+            if (round(full, 4), low) > best[0]:
+                best = ((round(full, 4), low), drops)
+            if full >= 0.99995:
+                break
+        chosen = best[1]
+        print(f"after polish: whole pile {best[0][0] * 100:.2f}%, glass layer {best[0][1] * 100:.1f}%", flush=True)
     import bpy
     bpy.ops.wm.read_factory_settings(use_empty=False)  # sim.main() rebuilds the asset from scratch
     sim.plan_drops = lambda *args, **kw: [dict(d) for d in chosen]
