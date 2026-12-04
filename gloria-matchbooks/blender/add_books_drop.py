@@ -36,7 +36,7 @@ def pick_targets(hull, final_pos, final_quat, frame_w, frame_h, k, rnd):
         while len(targets) < k and len(free):
             if len(cov):
                 dist = np.min(np.linalg.norm(free[:, None, :] - cov[None, ::5, :], axis=2), axis=1)
-                g = free[int(np.argmax(dist + rnd.uniform(0, 0.002, len(free))))]
+                g = free[int(np.argmax(dist + 0.002 * np.array([rnd.random() for _ in range(len(free))])))]
             else:
                 g = free[rnd.randrange(len(free))]
             targets.append((float(g[0]), float(g[1])))
