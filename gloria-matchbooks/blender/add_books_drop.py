@@ -82,6 +82,7 @@ def main():
     ap.add_argument("--length", type=float, default=7.0)
     ap.add_argument("--extra-gap", type=float, default=0.16, help="seconds between extra releases")
     ap.add_argument("--variants", type=int, default=6, help="extra-drop variants to try")
+    ap.add_argument("--variant-seed", type=int, default=1000, help="first random seed for the variants")
     a, rest = ap.parse_known_args(argv)
 
     heights = (0.8, 1.8)
@@ -103,7 +104,7 @@ def main():
     t0 = max(d["t"] for d in base) + 0.15
     best = None
     for v in range(a.variants):
-        rnd = random.Random(1000 + v)
+        rnd = random.Random(a.variant_seed + v)
         targets = pick_targets(hull, s0[-1][1], s0[-1][2], frame_w, frame_h, a.extra, rnd)
         drops = base + extra_drops(targets, t0, a.extra_gap, heights, rnd)
         rel = sim.solve_releases(xml, drops)
@@ -113,6 +114,8 @@ def main():
         key = (round(full, 4), low)
         if best is None or key > best[0]:
             best = (key, drops)
+        if full >= 0.99995:  # no holes left
+            break
     print(f"using whole pile {best[0][0] * 100:.2f}%, glass layer {best[0][1] * 100:.1f}%", flush=True)
 
     chosen = best[1]
