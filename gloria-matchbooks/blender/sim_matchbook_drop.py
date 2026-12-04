@@ -50,6 +50,7 @@ MU_GLASS = 0.35
 MU_BOARD = 0.45
 
 CAM_DEPTH = 0.15        # camera sits this far below the glass, m
+COVER_Z = None          # if set, coverage only counts books whose centre is this close to the glass, m
 LENS = 30.0
 SENSOR_H = 24.0
 FPS = 30
@@ -276,6 +277,8 @@ def coverage(hull, pos, quat, frame_w, frame_h, grid=120):
     P = np.stack([gx.ravel(), gy.ravel()], 1)
     hit = np.zeros(len(P), bool)
     for p, q in zip(pos, quat):
+        if COVER_Z is not None and p[2] > COVER_Z:
+            continue
         R = np.array(Quaternion(q).to_matrix())
         w = hull @ R.T + p
         # perspective from the camera below: scale xy by depth ratio
@@ -458,10 +461,13 @@ def main():
     ap.add_argument("--cam-depth", type=float, default=0.15, help="camera distance below the glass, m")
     ap.add_argument("--refine", type=int, default=0, help="re-aim passes toward gaps")
     ap.add_argument("--search", type=int, default=1, help="try this many seeds, keep best coverage")
+    ap.add_argument("--cover-z", type=float, default=None,
+                    help="score coverage only with books resting within this height of the glass, m (e.g. 0.012)")
     a = ap.parse_args(argv)
 
-    global CAM_DEPTH
+    global CAM_DEPTH, COVER_Z
     CAM_DEPTH = a.cam_depth
+    COVER_Z = a.cover_z
     sc, asset = build_asset(a.tip)
     mass, com, I, pts, parts = mesh_mass_props(asset)
     print(f"matchbook mass {mass * 1000:.2f} g  parts(g): " +
