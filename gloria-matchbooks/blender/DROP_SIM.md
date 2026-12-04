@@ -73,3 +73,22 @@ python sim_matchbook_drop.py --out Drop_v02/Drop_v02.blend --count 10 --drop-win
 python sim_matchbook_drop.py --out Drop_v02/Drop_v02.blend --count 40 --seed 4 --aspect 0.77 --drop-window 3.4 --length 7
 ```
 - **Encode for Framer:** H.264 MP4, `-pix_fmt yuv420p -movflags +faststart`, muted and looping. Keep the file light.
+
+## v06: 45 books, no roof visible
+- **Goal:** the settled pile covers the whole camera frame, with no ceiling showing through gaps.
+- **How:** `add_books_drop.py` keeps v02's 40-book plan exactly, so the first 3.5 s of the fall are unchanged. It then releases 5 more books, each aimed at the biggest gap left in the settled v02 pile: holes through the whole pile first, then gaps in the layer of books lying on the glass.
+- **Search:** several variants of the five late drops are simulated, and the one leaving the fewest holes is kept. `--polish` then re-aims only the last book at what is still open.
+- **Coverage scoring:** `--cover-z` in `sim_matchbook_drop.py` scores coverage using only books resting within 12 mm of the glass. The plain score counted every book in the pile, which is why v02 read as 99.8% covered while showing slivers of roof.
+- **Result:**
+
+  | | Whole frame covered | Roof visible in the camera |
+  |---|---|---|
+  | v02 | 99.83% | 0.15% of pixels at frame 210 |
+  | v06 | 100% | 0 px at frames 170, 190 and 210 |
+
+  Measured with a transparent-background render: alpha is 0 wherever a camera ray escapes to the room.
+```
+python add_books_drop.py -- --out Drop_v06_sim.blend --variants 1 --variant-seed 1003 --polish 10
+python relight_gloria_evening.py -- --src Drop_v06_sim.blend --out Drop_v06/Drop_v06.blend \
+    --stills 10,25,40,60,80,100,130,170,210 --still-dir Drop_v06/stills --samples 32
+```

@@ -10,4 +10,5 @@ Research and Blender builds for unbranded restaurant matchbooks (Gloria, William
 - `blender/relight_gloria_evening.py`: Gloria evening relight of a finished drop (no re-sim); notes in `blender/GLORIA_LIGHTING.md`.
 - `blender/Drop_v03/`: the 40-book portrait drop in the Gloria evening look.
 - `blender/Drop_v04/`: paper-globe light and matte paperboard cover.
-- `blender/Drop_v05/`: surface audit fixes (squared fold, crisp cut edges, paper tooth and fibre); the current version.
+- `blender/Drop_v05/`: surface audit fixes (squared fold, crisp cut edges, paper tooth and fibre).
+- `blender/Drop_v06/`: 45 books (v02 plus five late books aimed at the gaps), so no roof shows; the current version.
